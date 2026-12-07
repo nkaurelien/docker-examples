@@ -1,0 +1,37 @@
+# Banc d'essai SSE-KMS (OpenBao transit) + Object Lock — surcharge de compose.yml.
+#
+#   ./setup-kms.sh                 # .env (jeton aléatoire), config/s3.kms.json, démarrage, clés transit
+#   ./test-kms-objectlock.sh       # scénarios d'évaluation (spec 032 asone4health, US-4)
+#   docker compose -f compose.yml -f compose.kms.yml down -v
+#
+# OpenBao en mode -dev : en mémoire, déverrouillé, jeton racine fixé par .env (BAO_DEV_TOKEN, aléatoire,
+# gitignoré). Jetable : tout est perdu à l'arrêt du conteneur. Jamais en serveur.
+
+services:
+  openbao:
+    image: openbao/openbao:2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f
+    container_name: seaweedfs-openbao
+    command: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: ${BAO_DEV_TOKEN:?lancer ./setup-kms.sh}
+    cap_add: [IPC_LOCK]
+    ports:
+      - "127.0.0.1:18200:8200"   # 8200 souvent pris (tunnel SSH vers un coffre serveur)
+    networks: [seaweedfs]
+    restart: unless-stopped
+
+  # Volume et filer restent sur le réseau interne (8080 souvent pris sur le poste) : le banc passe par S3.
+  volume:
+    ports: !reset []
+  filer:
+    ports: !reset []
+
+  # La passerelle S3 lit la config avec la section kms (générée, gitignorée : contient le jeton).
+  s3:
+    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.55}
+    volumes: !override
+      - type: bind
+        source: ./config/s3.kms.json
+        target: /etc/seaweedfs/s3.json
+        read_only: true
+    depends_on: [filer, openbao]

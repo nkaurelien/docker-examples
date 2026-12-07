@@ -2,3 +2,4 @@
 data/
 *.log
 config/rootCA.pem
+config/s3.kms.json
