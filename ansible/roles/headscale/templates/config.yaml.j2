@@ -1,0 +1,91 @@
+# {{ ansible_managed }}
+# Headscale {{ headscale_version }} — référence : config-example.yaml de la même version.
+# TLS terminé par Traefik (Let's Encrypt) : Headscale écoute en HTTP sur le réseau Docker. Le message
+# « listening without TLS but ServerURL does not start with http:// » au démarrage est attendu.
+server_url: {{ headscale_server_url }}
+listen_addr: 0.0.0.0:8080
+metrics_listen_addr: 127.0.0.1:9090
+grpc_listen_addr: 127.0.0.1:50443
+grpc_allow_insecure: false
+trusted_proxies:
+{% for p in headscale_trusted_proxies %}
+  - {{ p }}
+{% endfor %}
+
+noise:
+  private_key_path: /var/lib/headscale/noise_private.key
+
+prefixes:
+  v4: {{ headscale_prefix_v4 }}
+  v6: {{ headscale_prefix_v6 }}
+  allocation: sequential
+
+derp:
+  server:
+    enabled: {{ headscale_derp_embedded | bool | lower }}
+    region_id: 999
+    region_code: "self"
+    region_name: "Self-hosted"
+    verify_clients: true
+    stun_listen_addr: "0.0.0.0:3478"
+    private_key_path: /var/lib/headscale/derp_server_private.key
+    automatically_add_embedded_derp_region: true
+{% if headscale_derp_ipv4 %}
+    ipv4: {{ headscale_derp_ipv4 }}
+{% endif %}
+  urls:
+{% for u in headscale_derp_urls %}
+    - {{ u }}
+{% endfor %}
+  paths: []
+  auto_update_enabled: true
+  update_frequency: 3h
+
+disable_check_updates: false
+
+node:
+  expiry: 0
+  ephemeral:
+    inactivity_timeout: 30m
+
+database:
+  type: sqlite
+  sqlite:
+    path: /var/lib/headscale/db.sqlite
+    write_ahead_log: true
+    wal_autocheckpoint: 1000
+
+# Pas de Let's Encrypt intégré ni de certificat : Traefik s'en charge.
+tls_letsencrypt_hostname: ""
+tls_cert_path: ""
+tls_key_path: ""
+
+log:
+  level: info
+  format: text
+
+policy:
+  mode: file
+  path: /etc/headscale/policy.hujson
+
+dns:
+  magic_dns: true
+  base_domain: {{ headscale_base_domain }}
+  override_local_dns: {{ headscale_override_local_dns | bool | lower }}
+  nameservers:
+    global:
+{% for n in headscale_global_nameservers %}
+      - {{ n }}
+{% endfor %}
+    split: {}
+  search_domains: []
+  extra_records: []
+
+unix_socket: /var/run/headscale/headscale.sock
+unix_socket_permission: "0770"
+
+logtail:
+  enabled: false
+
+taildrop:
+  enabled: true

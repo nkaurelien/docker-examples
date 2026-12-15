@@ -1,0 +1,25 @@
+---
+- name: Relais des webhooks vers le K1
+  when: webhook_relay_enabled | bool
+  block:
+    - name: Prérequis (IP du K1 dans le tailnet, routes, ACL)
+      ansible.builtin.assert:
+        that:
+          - webhook_relay_k1_ip | length > 0
+          - webhook_relay_routes | length > 0
+          - (webhook_relay_routes | map(attribute='port') | map('string') | difference(tailnet_k1_webhook_ports | default([]) | map('string'))) | length == 0
+        fail_msg: >-
+          .secrets/tailnet-ip-k1 absent, webhook_relay_routes vide, ou un port absent de tailnet_k1_webhook_ports (ACL).
+        quiet: true
+
+    - name: Routeurs Traefik du relais (fichier dynamique)
+      ansible.builtin.template:
+        src: webhook-relay.yml.j2
+        dest: "{{ webhook_relay_file }}"
+        mode: '0644'
+
+- name: Relais désactivé — retirer le fichier dynamique
+  ansible.builtin.file:
+    path: "{{ webhook_relay_file }}"
+    state: absent
+  when: not (webhook_relay_enabled | bool)

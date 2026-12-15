@@ -1,0 +1,92 @@
+---
+# Installation sans gestionnaire de paquets : archive officielle vérifiée par SHA-256, version figée.
+- name: Architecture Tailscale
+  ansible.builtin.set_fact:
+    _ts_arch: "{{ {'aarch64': 'arm64', 'x86_64': 'amd64', 'armv7l': 'arm', 'i386': '386'}[ansible_architecture] }}"
+    _ts_name: "tailscale_{{ tailscale_static_version }}_{{ {'aarch64': 'arm64', 'x86_64': 'amd64', 'armv7l': 'arm', 'i386': '386'}[ansible_architecture] }}"
+
+- name: Répertoire des binaires
+  ansible.builtin.file:
+    path: "{{ tailscale_static_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# curl -4 et non get_url : l'IPv6 de certains LAN (box) est défaillante, get_url ne sait pas forcer l'IPv4
+# ni réessayer sur erreur TLS (connexions perdues par intermittence sur le LAN de la maison).
+- name: Archive Tailscale
+  ansible.builtin.command:
+    cmd: >-
+      curl -4 -fsSL --retry 8 --retry-all-errors --connect-timeout 10 --max-time 300
+      -o {{ tailscale_static_dir }}/{{ _ts_name }}.tgz
+      https://pkgs.tailscale.com/stable/{{ _ts_name }}.tgz
+    creates: "{{ tailscale_static_dir }}/{{ _ts_name }}.tgz"
+  when: not ansible_check_mode
+
+- name: Empreinte attendue (publiée par Tailscale)
+  ansible.builtin.command:
+    cmd: curl -4 -fsSL --retry 8 --retry-all-errors --connect-timeout 10 --max-time 120 https://pkgs.tailscale.com/stable/{{ _ts_name }}.tgz.sha256
+  register: _ts_sha_expected
+  changed_when: false
+  check_mode: false
+
+- name: Empreinte de l'archive
+  ansible.builtin.stat:
+    path: "{{ tailscale_static_dir }}/{{ _ts_name }}.tgz"
+    checksum_algorithm: sha256
+  register: _ts_tgz
+  when: not ansible_check_mode
+
+- name: Vérifier l'archive
+  ansible.builtin.assert:
+    that: _ts_tgz.stat.checksum == (_ts_sha_expected.stdout | trim | split | first)
+    fail_msg: "SHA-256 différent de celui publié par Tailscale : archive supprimée, relancer."
+  when: not ansible_check_mode
+
+- name: Extraire l'archive
+  ansible.builtin.unarchive:
+    src: "{{ tailscale_static_dir }}/{{ _ts_name }}.tgz"
+    dest: "{{ tailscale_static_dir }}"
+    remote_src: true
+    creates: "{{ tailscale_static_dir }}/{{ _ts_name }}/tailscaled"
+  # En simulation, l'archive n'est pas téléchargée.
+  when: not ansible_check_mode
+
+- name: Liens vers la version installée
+  ansible.builtin.file:
+    src: "{{ tailscale_static_dir }}/{{ _ts_name }}/{{ item.bin }}"
+    dest: "{{ item.dest }}"
+    state: link
+    force: true
+  loop:
+    - { bin: tailscaled, dest: /usr/local/sbin/tailscaled }
+    - { bin: tailscale, dest: /usr/local/bin/tailscale }
+  when: not ansible_check_mode
+  notify: Redémarrer tailscaled
+
+- name: Options de tailscaled
+  ansible.builtin.copy:
+    dest: /etc/default/tailscaled
+    content: |
+      # Géré par Ansible (rôle tailscale, installation statique).
+      PORT="41641"
+      FLAGS=""
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+
+- name: Unité systemd tailscaled
+  ansible.builtin.template:
+    src: tailscaled.service.j2
+    dest: /etc/systemd/system/tailscaled.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: _ts_unit
+
+- name: Recharger systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: _ts_unit is changed and not ansible_check_mode

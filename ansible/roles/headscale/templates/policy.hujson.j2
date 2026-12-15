@@ -1,0 +1,55 @@
+// {{ ansible_managed }}
+// ACL du tailnet (grants Tailscale, moindre privilège). Tout ce qui n'est pas accordé ici est refusé.
+// Nœuds : appareils personnels de {{ headscale_admin_user }}@ (Mac, iPhone) ; serveurs étiquetés tag:vps, tag:k1,
+// tag:gpu, tag:nas (clé de pré-authentification étiquetée, rôle tailscale). Rechargé par SIGHUP à chaque changement.
+{% macro ports(list) %}[{% for p in list %}"tcp:{{ p }}"{{ "," if not loop.last }}{% endfor %}]{% endmacro %}
+{% set nas_dst = ['tag:nas'] + (['nas-lan'] if (tailnet_nas_via_k1 and tailnet_nas_lan_ip) else []) %}
+{
+  "groups": {
+    "group:admin": ["{{ headscale_admin_user }}@"]
+  },
+
+  // Seul le groupe admin peut enrôler des serveurs étiquetés.
+  "tagOwners": {
+    "tag:vps": ["group:admin"],
+    "tag:k1":  ["group:admin"],
+    "tag:gpu": ["group:admin"],
+    "tag:nas": ["group:admin"]
+  },
+{% if tailnet_nas_via_k1 and tailnet_nas_lan_ip %}
+
+  // NAS sans client Tailscale : joint par le K1 (subnet router, route /32 approuvée d'office).
+  "hosts": {
+    "nas-lan": "{{ tailnet_nas_lan_ip }}/32"
+  },
+  "autoApprovers": {
+    "routes": {
+      "{{ tailnet_nas_lan_ip }}/32": ["tag:k1"]
+    }
+  },
+{% endif %}
+
+  "grants": [
+    // Admin (Mac, iPhone) : tout (SSH, services d'admin, Orca vers le PC GPU et le K1, sauvegardes du Mac vers le NAS).
+    {"src": ["group:admin"], "dst": ["*"], "ip": ["*"]},
+{% if tailnet_k1_webhook_ports %}
+
+    // VPS → K1 : seulement les services qui reçoivent les webhooks relayés par Traefik (rôle webhook-relay).
+    {"src": ["tag:vps"], "dst": ["tag:k1"], "ip": {{ ports(tailnet_k1_webhook_ports) }}},
+{% endif %}
+{% if tailnet_k1_to_gpu_ports %}
+
+    // K1 → PC GPU : agents H24 vers Ollama (inférence).
+    {"src": ["tag:k1"], "dst": ["tag:gpu"], "ip": {{ ports(tailnet_k1_to_gpu_ports) }}},
+{% endif %}
+
+    // K1, VPS → NAS : sauvegardes (SSH pour rsync/Borg, démon rsync). Le NAS n'initie rien.
+    {"src": ["tag:k1", "tag:vps"], "dst": {{ nas_dst | to_json }}, "ip": {{ ports(tailnet_nas_backup_ports) }}}
+
+    // PC GPU : aucune règle au départ (il ne joint aucun nœud ; il répond seulement aux connexions accordées ci-dessus).
+    // Orca depuis le Mac (SSH {{ tailnet_gpu_orca_ports | join(', ') }} vers gpu ; {{ tailnet_k1_orca_ports | join(', ') }} vers k1) :
+    // couvert par la règle admin. Si le Mac devient un nœud étiqueté (tag:mac), ajouter :
+    //   {"src": ["tag:mac"], "dst": ["tag:gpu"], "ip": {{ ports(tailnet_gpu_orca_ports) }}},
+    //   {"src": ["tag:mac"], "dst": ["tag:k1"],  "ip": {{ ports(tailnet_k1_orca_ports) }}},
+  ]
+}

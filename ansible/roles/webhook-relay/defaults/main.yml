@@ -1,0 +1,15 @@
+---
+# Relais des webhooks (Telegram, WhatsApp, CI/CD) : Traefik du VPS les reçoit en HTTPS public et les transmet
+# au K1 par le tailnet. L'IP résidentielle n'est jamais exposée ; le K1 n'ouvre aucun port à Internet.
+# Désactivé tant qu'aucun service ne reçoit de webhook sur le K1.
+webhook_relay_enabled: false
+webhook_relay_hostname: "hooks.{{ traefik_domain | default('example.com') }}"
+# IP du K1 dans le tailnet (100.64.x.y) : `tailscale ip -4` sur le K1, écrite dans .secrets/tailnet-ip-k1.
+# Pas de nom MagicDNS : le conteneur Traefik ne résout pas les noms du tailnet (accept-dns=false sur le VPS).
+webhook_relay_k1_ip: "{{ lookup('file', playbook_dir ~ '/../.secrets/tailnet-ip-k1', errors='ignore') | default('', true) | trim }}"
+webhook_relay_middlewares: ["crowdsec-bouncer@file"]
+# Une entrée par service : préfixe de chemin public → port sur le K1. Chaque port doit aussi figurer dans
+# tailnet_k1_webhook_ports (ACL du rôle headscale), sinon le tailnet refuse le flux.
+# Exemple : - { name: telegram, path: /telegram, port: 8443 }
+webhook_relay_routes: []
+webhook_relay_file: "/opt/traefik/config/dynamic/webhook-relay.yml"

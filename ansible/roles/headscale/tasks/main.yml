@@ -1,0 +1,106 @@
+---
+- name: Headscale déjà installé ?
+  ansible.builtin.stat:
+    path: "{{ headscale_compose_dir }}/docker-compose.yml"
+  register: _headscale_installed
+
+# Premier déploiement simulé (make check) : rien n'existe encore, les étapes docker sont sautées.
+- name: Simulation d'une première installation
+  ansible.builtin.set_fact:
+    _headscale_skip_docker: "{{ ansible_check_mode and not _headscale_installed.stat.exists }}"
+
+- name: Dossiers de Headscale
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ headscale_compose_dir }}", mode: '0755' }
+    - { path: "{{ headscale_compose_dir }}/config", mode: '0750' }
+    # Base SQLite et clés privées (noise, DERP) : root seulement.
+    - { path: "{{ headscale_compose_dir }}/lib", mode: '0700' }
+
+- name: Configuration de Headscale
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ headscale_compose_dir }}/config/config.yaml"
+    mode: '0640'
+  register: _headscale_config
+
+# Le fichier est validé par Headscale lui-même avant d'être mis en place (une ACL invalide empêche le démarrage).
+- name: ACL du tailnet (policy.hujson)
+  ansible.builtin.template:
+    src: policy.hujson.j2
+    dest: "{{ headscale_compose_dir }}/config/policy.hujson"
+    mode: '0640'
+    # Base jetable (tmpfs) : la vraie base n'est jamais ouverte par cette vérification.
+    validate: >-
+      docker run --rm --network none --tmpfs /var/lib/headscale
+      -v {{ headscale_compose_dir }}/config/config.yaml:/etc/headscale/config.yaml:ro -v %s:/tmp/policy.hujson:ro
+      {{ headscale_image }} policy check --force --bypass-grpc-and-access-database-directly -f /tmp/policy.hujson
+  notify: Recharger les ACL de Headscale
+
+- name: docker-compose de Headscale
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ headscale_compose_dir }}/docker-compose.yml"
+    mode: '0644'
+
+- name: Vérifier la configuration complète (configtest)
+  ansible.builtin.command:
+    cmd: >-
+      docker run --rm --network none
+      -v {{ headscale_compose_dir }}/config:/etc/headscale:ro
+      -v {{ headscale_compose_dir }}/lib:/var/lib/headscale
+      {{ headscale_image }} configtest
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Démarrer Headscale
+  community.docker.docker_compose_v2:
+    project_src: "{{ headscale_compose_dir }}"
+    state: present
+    remove_orphans: true
+  register: _headscale_compose
+  when: not _headscale_skip_docker
+
+- name: Redémarrer Headscale si sa configuration a changé
+  community.docker.docker_compose_v2:
+    project_src: "{{ headscale_compose_dir }}"
+    state: restarted
+  when: _headscale_config is changed and not (_headscale_compose is changed) and not ansible_check_mode
+
+- name: Attendre que Headscale réponde
+  ansible.builtin.command:
+    cmd: docker exec headscale headscale health
+  register: _headscale_health
+  until: _headscale_health.rc == 0
+  retries: 15
+  delay: 2
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Utilisateurs Headscale existants
+  ansible.builtin.command:
+    cmd: docker exec headscale headscale users list -o json
+  register: _headscale_users
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Créer l'utilisateur des appareils personnels
+  ansible.builtin.command:
+    cmd: "docker exec headscale headscale users create {{ headscale_admin_user }}"
+  when:
+    - not ansible_check_mode
+    - headscale_admin_user not in ((_headscale_users.stdout | from_json | default([], true)) | map(attribute='name') | list)
+
+- name: Service systemd (démarrage au boot)
+  when: not _headscale_skip_docker
+  ansible.builtin.include_role:
+    name: systemd-service
+  vars:
+    systemd_service_name: "headscale"
+    systemd_service_description: "Headscale (serveur de contrôle du tailnet)"
+    systemd_compose_dir: "{{ headscale_compose_dir }}"
+    systemd_compose_files: "-f docker-compose.yml"
+    systemd_project_name: "headscale"

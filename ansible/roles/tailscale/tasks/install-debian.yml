@@ -1,0 +1,32 @@
+---
+# Ubuntu / Debian (le chemin du dépôt suit la distribution et son nom de code) : dépôt officiel pkgs.tailscale.com (signé).
+# get_url signale toujours un changement en simulation : on ne télécharge que si le fichier manque.
+- name: Clé du dépôt déjà présente ?
+  ansible.builtin.stat:
+    path: /usr/share/keyrings/tailscale-archive-keyring.gpg
+  register: _ts_dl
+
+- name: Clé du dépôt Tailscale
+  ansible.builtin.get_url:
+    url: "https://pkgs.tailscale.com/stable/{{ ansible_distribution | lower }}/{{ ansible_distribution_release }}.noarmor.gpg"
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    force: false
+    mode: '0644'
+  when: not _ts_dl.stat.exists
+
+- name: Dépôt Tailscale
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/tailscale.list
+    mode: '0644'
+    content: |
+      # Géré par Ansible (rôle tailscale)
+      deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/{{ ansible_distribution | lower }} {{ ansible_distribution_release }} main
+  register: _ts_repo
+
+- name: Paquet tailscale
+  ansible.builtin.apt:
+    name: tailscale
+    state: present
+    update_cache: "{{ _ts_repo is changed }}"
+  # Simulation : le dépôt n'est pas réellement ajouté, le paquet est donc introuvable.
+  ignore_errors: "{{ ansible_check_mode and _ts_repo is changed }}"

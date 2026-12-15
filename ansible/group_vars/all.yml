@@ -42,3 +42,14 @@ systemd_services: []
 # Deploy cleanup configuration
 cleanup_docker_prune: true
 cleanup_keep_days: 7
+
+# --- Tailnet Headscale : ports ouverts par les ACL (rôle headscale, templates/policy.hujson.j2) ---
+# Topologie d'exemple : vps (Headscale + Traefik), k1 (serveur maison), gpu (inférence), nas (sauvegardes).
+# Ports du k1 ouverts au VPS (relais des webhooks, rôle webhook-relay). Vide = le VPS n'atteint rien sur le k1.
+tailnet_k1_webhook_ports: []
+tailnet_k1_orca_ports: ["22", "6333", "6334", "6443"]
+tailnet_gpu_orca_ports: ["22", "11434"]
+# k1 → gpu : Ollama. Vide pour l'interdire.
+tailnet_k1_to_gpu_ports: ["11434"]
+# k1, vps → nas : sauvegardes par SSH (ajouter 873 pour le démon rsync).
+tailnet_nas_backup_ports: ["22"]

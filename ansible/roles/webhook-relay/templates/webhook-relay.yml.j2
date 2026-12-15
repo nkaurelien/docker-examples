@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+# Webhooks publics https://{{ webhook_relay_hostname }}/<chemin> → K1 par le tailnet (WireGuard).
+# Le conteneur Traefik sort par l'interface tailscale0 de l'hôte (NAT Docker) ; l'ACL tag:vps → tag:k1 filtre les ports.
+http:
+  routers:
+{% for r in webhook_relay_routes %}
+    webhook-{{ r.name }}:
+      rule: "Host(`{{ webhook_relay_hostname }}`) && PathPrefix(`{{ r.path }}`)"
+      entryPoints: [websecure]
+      service: webhook-{{ r.name }}
+{% if webhook_relay_middlewares %}
+      middlewares:
+{% for m in webhook_relay_middlewares %}
+        - {{ m }}
+{% endfor %}
+{% endif %}
+      tls:
+        certResolver: letsencrypt
+{% endfor %}
+
+  services:
+{% for r in webhook_relay_routes %}
+    webhook-{{ r.name }}:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://{{ webhook_relay_k1_ip }}:{{ r.port }}"
+{% endfor %}

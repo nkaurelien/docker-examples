@@ -1,0 +1,56 @@
+---
+# Pare-feu détecté sur l'hôte (pas d'après la famille d'OS) : ufw actif, firewalld actif, ou aucun.
+# N'ajoute que des autorisations ; ne retire aucune règle existante.
+- name: ufw est-il actif ?
+  ansible.builtin.shell:
+    cmd: command -v ufw >/dev/null && ufw status | head -1 || true
+  register: _ts_ufw
+  changed_when: false
+  check_mode: false
+
+- name: firewalld est-il actif ?
+  ansible.builtin.command:
+    cmd: systemctl is-active firewalld
+  register: _ts_firewalld
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: ufw — entrée autorisée sur tailscale0 (filtrée par les ACL de Headscale)
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: tailscale0
+    comment: "Tailnet (ACL Headscale)"
+  when: "tailscale_firewall_allow_interface and ('Status: active' in _ts_ufw.stdout)"
+
+- name: ufw — WireGuard udp/41641 (connexions directes entrantes)
+  community.general.ufw:
+    rule: allow
+    port: "41641"
+    proto: udp
+    comment: "Tailscale WireGuard"
+  when: "tailscale_open_wireguard_port and ('Status: active' in _ts_ufw.stdout)"
+
+- name: firewalld — tailscale0 dans la zone {{ tailscale_firewalld_zone }}
+  ansible.posix.firewalld:
+    zone: "{{ tailscale_firewalld_zone }}"
+    interface: tailscale0
+    permanent: true
+    immediate: true
+    state: enabled
+  when: tailscale_firewall_allow_interface and _ts_firewalld.stdout | default('') == 'active'
+
+- name: firewalld — WireGuard udp/41641 (connexions directes entrantes)
+  ansible.posix.firewalld:
+    zone: public
+    port: 41641/udp
+    permanent: true
+    immediate: true
+    state: enabled
+  when: tailscale_open_wireguard_port and _ts_firewalld.stdout | default('') == 'active'
+
+- name: Aucun pare-feu actif
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} : ni ufw ni firewalld actif — seules les ACL de Headscale filtrent le tailnet."
+  when: "('Status: active' not in _ts_ufw.stdout) and _ts_firewalld.stdout | default('') != 'active'"

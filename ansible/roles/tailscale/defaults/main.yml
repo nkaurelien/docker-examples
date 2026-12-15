@@ -1,0 +1,36 @@
+---
+# Client Tailscale enrôlé auprès de Headscale (rôle headscale, sur le VPS).
+tailscale_login_server: "https://headscale.{{ traefik_domain | default('example.com') }}"
+
+# Nom MagicDNS stable du nœud (vps, k1, gpu…) et son étiquette ACL (tag:vps…). À fixer par hôte dans l'inventaire.
+tailscale_hostname: "{{ inventory_hostname }}"
+tailscale_tags: ["tag:{{ tailscale_hostname }}"]
+
+# Serveurs : pas de DNS du tailnet (n'altère pas la résolution de la machine ; les serveurs se joignent par IP du
+# tailnet). Poste de travail (PC GPU) : true pour profiter des noms MagicDNS.
+tailscale_accept_dns: false
+tailscale_accept_routes: false
+# Routes LAN publiées (subnet router), ex. ["192.168.0.x/32"] pour le NAS via le K1. Vide = aucune.
+tailscale_advertise_routes: []
+tailscale_extra_args: []
+
+# Hôte où tourne Headscale : la clé de pré-authentification y est créée juste avant l'enrôlement (usage unique,
+# 10 minutes), jamais écrite sur disque ni affichée.
+tailscale_headscale_host: "vps_server"
+tailscale_preauth_expiration: "10m"
+
+# Pare-feu de l'hôte, détecté sur la machine (ufw ou firewalld, quelle que soit la distribution). Le filtrage du
+# tailnet est fait par tailscaled lui-même (ACL de Headscale) : l'interface tailscale0 peut donc être acceptée en
+# entier par le pare-feu local (ufw : allow in on tailscale0 ; firewalld : zone tailscale_firewalld_zone).
+tailscale_firewall_allow_interface: true
+tailscale_firewalld_zone: "trusted"
+# udp/41641 (WireGuard) ouvert à Internet : connexions directes entrantes vers un hôte à IP publique (VPS) au lieu
+# d'un relais DERP. false = pas d'ouverture (les connexions sortantes suffisent souvent).
+tailscale_open_wireguard_port: false
+
+# Méthode d'installation : package (dépôt apt/dnf officiel, par défaut) ou static (binaires officiels
+# de pkgs.tailscale.com + unité systemd), pour les systèmes au gestionnaire de paquets inutilisable
+# (NAS UGREEN/UGOS : base apt du constructeur en dépendances cassées).
+tailscale_install_method: package
+tailscale_static_version: "1.106.6"
+tailscale_static_dir: /opt/tailscale

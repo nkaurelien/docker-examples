@@ -1,0 +1,49 @@
+---
+# Oracle Linux / RHEL / Rocky / Alma / CentOS Stream / Fedora (dnf) : dépôt officiel pkgs.tailscale.com (paquets et dépôt signés).
+# Le paquet installe ses propres contextes SELinux : rien à ajouter en mode Enforcing.
+# get_url signale toujours un changement en simulation : on ne télécharge que si le fichier manque.
+- name: Dépôt déjà présent ?
+  ansible.builtin.stat:
+    path: /etc/yum.repos.d/tailscale.repo
+  register: _ts_dl
+
+- name: Dépôt Tailscale
+  ansible.builtin.get_url:
+    url: "https://pkgs.tailscale.com/stable/{{ _ts_rpm_distro }}/{{ ansible_distribution_major_version }}/tailscale.repo"
+    dest: /etc/yum.repos.d/tailscale.repo
+    force: false
+    mode: '0644'
+  when: not _ts_dl.stat.exists
+  register: _ts_repo
+  vars:
+    _ts_rpm_distro: "{{ {'OracleLinux': 'oracle', 'RedHat': 'rhel', 'CentOS': 'centos', 'Rocky': 'rocky', 'AlmaLinux': 'almalinux', 'Fedora': 'fedora'}[ansible_distribution] | default('rhel') }}"
+
+- name: Paquet tailscale
+  ansible.builtin.dnf:
+    name: tailscale
+    state: present
+  # Simulation : le dépôt n'est pas réellement ajouté, le paquet est donc introuvable.
+  ignore_errors: "{{ ansible_check_mode and _ts_repo is changed }}"
+
+- name: Mode SELinux
+  ansible.builtin.command:
+    cmd: getenforce
+  register: _ts_selinux
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Répertoire d'état de tailscaled (créé au premier démarrage, absent juste après l'installation)
+  ansible.builtin.file:
+    path: /var/lib/tailscale
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Contextes SELinux de l'état de tailscaled
+  ansible.builtin.command:
+    cmd: restorecon -Rv /var/lib/tailscale
+  register: _ts_restorecon
+  changed_when: _ts_restorecon.stdout | length > 0
+  when: _ts_selinux.stdout | default('') == 'Enforcing' and not ansible_check_mode

@@ -1,0 +1,104 @@
+---
+- name: Installer Tailscale
+  ansible.builtin.include_tasks:
+    file: "install-{{ 'static' if tailscale_install_method == 'static' else ansible_os_family | lower }}.yml"
+
+- name: Routage IP (subnet router)
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/99-tailscale.conf
+    reload: true
+  loop: [net.ipv4.ip_forward, net.ipv6.conf.all.forwarding]
+  when: tailscale_advertise_routes | length > 0
+
+- name: Démarrer tailscaled
+  ansible.builtin.systemd_service:
+    name: tailscaled
+    state: started
+    enabled: true
+  # En simulation, le paquet n'est pas encore installé : le service n'existe pas.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Pare-feu
+  ansible.builtin.include_tasks: firewall.yml
+
+- name: État de Tailscale
+  ansible.builtin.command:
+    cmd: tailscale debug prefs
+  register: _ts_prefs
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: État de la connexion
+  ansible.builtin.command:
+    cmd: tailscale status --json --peers=false
+  register: _ts_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Décider de l'enrôlement
+  ansible.builtin.set_fact:
+    _ts_enrolled: >-
+      {{ _ts_status.rc == 0 and _ts_prefs.rc == 0
+         and (_ts_status.stdout | from_json).BackendState | default('') == 'Running'
+         and (_ts_prefs.stdout | from_json).ControlURL | default('') == tailscale_login_server }}
+
+- name: Arguments communs de tailscale up/set
+  ansible.builtin.set_fact:
+    _ts_args: >-
+      {{ ['--hostname=' ~ tailscale_hostname,
+          '--accept-dns=' ~ (tailscale_accept_dns | bool | lower),
+          '--accept-routes=' ~ (tailscale_accept_routes | bool | lower),
+          '--advertise-routes=' ~ (tailscale_advertise_routes | join(','))]
+         + tailscale_extra_args }}
+
+- name: Enrôlement à faire (simulation)
+  ansible.builtin.debug:
+    msg: "{{ tailscale_hostname }} serait enrôlé ({{ tailscale_tags | join(',') }}) auprès de {{ tailscale_login_server }}"
+  changed_when: true
+  when: not (_ts_enrolled | bool) and ansible_check_mode
+
+- name: Enrôler le nœud
+  when: not (_ts_enrolled | bool) and not ansible_check_mode
+  block:
+    - name: Créer une clé de pré-authentification étiquetée (usage unique)
+      ansible.builtin.command:
+        argv: >-
+          {{ ['docker', 'exec', 'headscale', 'headscale', 'preauthkeys', 'create',
+              '--tags', tailscale_tags | join(','), '--expiration', tailscale_preauth_expiration, '-o', 'json'] }}
+      delegate_to: "{{ tailscale_headscale_host }}"
+      register: _ts_key
+      changed_when: true
+      no_log: true
+
+    - name: tailscale up
+      ansible.builtin.command:
+        argv: >-
+          {{ ['tailscale', 'up', '--login-server=' ~ tailscale_login_server,
+              '--auth-key=' ~ (_ts_key.stdout | from_json).key, '--timeout=60s'] + _ts_args }}
+      changed_when: true
+      no_log: true
+
+- name: Appliquer les réglages (nœud déjà enrôlé)
+  ansible.builtin.command:
+    argv: "{{ ['tailscale', 'set'] + _ts_args }}"
+  changed_when: false
+  when: (_ts_enrolled | bool) and not ansible_check_mode
+
+- name: Adresse du nœud dans le tailnet
+  ansible.builtin.command:
+    cmd: tailscale ip -4
+  register: _ts_ip
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Résumé
+  ansible.builtin.debug:
+    msg: >-
+      {{ tailscale_hostname }} : {{ 'enrôlé' if _ts_ip.rc == 0 and _ts_ip.stdout else 'non enrôlé' }}
+      ({{ tailscale_login_server }}, étiquettes {{ tailscale_tags | join(',') }}).
+      IP du tailnet : `tailscale ip -4` sur l'hôte (non affichée ici).

@@ -1,0 +1,50 @@
+---
+# Headscale : serveur de contrôle du tailnet (clients Tailscale officiels), sur le VPS derrière Traefik.
+# Plan de données : WireGuard de pair à pair, Headscale ne voit passer aucun trafic.
+headscale_version: "0.29.8"
+headscale_image: "headscale/headscale:{{ headscale_version }}"
+headscale_compose_dir: "/opt/headscale"
+headscale_domain: "{{ traefik_domain | default('example.com') }}"
+headscale_hostname: "headscale.{{ headscale_domain }}"
+headscale_server_url: "https://{{ headscale_hostname }}"
+# Noms courts servis par le même routeur (même certificat Let's Encrypt) : à saisir dans les clients mobiles.
+# Le DNS joker * (non proxied) les couvre déjà. server_url reste le nom canonique.
+headscale_aliases:
+  - "vpn.{{ headscale_domain }}"
+
+# Middlewares Traefik du routeur. Vide par défaut : le protocole de contrôle Tailscale est déjà authentifié (Noise),
+# et un forwardAuth en panne (CrowdSec) couperait l'enrôlement et les mises à jour de carte réseau.
+# Jamais cloudflare-only ni Access : Cloudflare ne relaie pas l'upgrade « tailscale-control-protocol » (DNS non proxied).
+headscale_traefik_middlewares: ""
+
+# Réseau du tailnet et MagicDNS. Le domaine de base ne doit pas être un parent de headscale_hostname :
+# un nom .internal (réservé à l'usage privé) évite aussi le conflit mDNS de example.local.
+headscale_base_domain: "tailnet.internal"
+headscale_prefix_v4: "100.64.0.0/10"
+headscale_prefix_v6: "fd7a:115c:a1e0::/48"
+# false : les clients gardent leur DNS (LAN, box) ; seuls les noms du tailnet passent par MagicDNS.
+headscale_override_local_dns: false
+headscale_global_nameservers:
+  - 1.1.1.1
+  - 1.0.0.1
+
+# DERP (relais quand la connexion directe échoue). Défaut : serveurs publics de Tailscale (trafic chiffré de bout
+# en bout, rien à ouvrir). DERP intégré : passer à true ET ouvrir udp/3478 sur le VPS (ufw) ; l'IP publique
+# (headscale_derp_ipv4) se lit dans .secrets/headscale-derp-ipv4.
+headscale_derp_embedded: false
+headscale_derp_ipv4: "{{ lookup('file', playbook_dir ~ '/../.secrets/headscale-derp-ipv4', errors='ignore') | default('', true) | trim }}"
+headscale_derp_urls:
+  - https://controlplane.tailscale.com/derpmap/default
+
+# Traefik joint Headscale par le réseau Docker traefik-public : en-têtes X-Forwarded-For crus seulement de là.
+headscale_trusted_proxies: ["172.16.0.0/12"]
+
+# Utilisateur des appareils personnels (Mac, iPhone). Les serveurs (vps, k1, gpu, nas) sont des nœuds étiquetés.
+headscale_admin_user: "admin"
+
+# --- ACL (templates/policy.hujson.j2) ---
+# Ports : variables tailnet_* de group_vars/all.yml (partagées avec webhook-relay).
+# NAS sans client Tailscale : route /32 publiée par le K1 (subnet router). IP lue dans .secrets/nas-lan-ip ;
+# fichier absent = pas de route.
+tailnet_nas_lan_ip: "{{ lookup('file', playbook_dir ~ '/../.secrets/nas-lan-ip', errors='ignore') | default('', true) | trim }}"
+tailnet_nas_via_k1: false

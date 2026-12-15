@@ -17,6 +17,19 @@ all:
           ansible_fqdn: example.local
           ansible_user: deploy
           ansible_password: "{{ lookup('file', playbook_dir ~ '/../.secrets/ssh-homelab-password', errors='ignore') | default('', true) | trim }}"
+    # Nœuds du tailnet (rôle tailscale). Le serveur Headscale (vps_server) en fait partie.
+    tailnet:
+      hosts:
+        vps_server:
+          tailscale_hostname: vps
+        # Exemples : serveur Oracle Linux/RHEL et NAS sans gestionnaire de paquets utilisable.
+        # k1_server:
+        #   ansible_host: 192.168.1.20
+        #   tailscale_hostname: k1
+        # nas_server:
+        #   ansible_host: 192.168.1.30
+        #   tailscale_hostname: nas
+        #   tailscale_install_method: static
     docker_hosts:
       children:
         webservers_fr:

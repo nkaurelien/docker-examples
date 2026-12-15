@@ -1,0 +1,6 @@
+---
+# Headscale relit son fichier d'ACL sur SIGHUP (sans couper les connexions).
+- name: Recharger les ACL de Headscale
+  ansible.builtin.command:
+    cmd: docker kill --signal=HUP headscale
+  failed_when: false
