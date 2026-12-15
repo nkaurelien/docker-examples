@@ -1,0 +1,47 @@
+---
+- name: Baserow already installed?
+  ansible.builtin.stat:
+    path: "{{ baserow_deploy_dir }}/docker-compose.yml"
+  register: _baserow_installed
+
+# Premier déploiement simulé (make check) : /opt/baserow n'existe pas encore, l'étape docker est sautée.
+- name: Ensure Baserow deployment directory exists
+  ansible.builtin.file:
+    path: "{{ baserow_deploy_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Deploy Baserow docker-compose configuration
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ baserow_deploy_dir }}/docker-compose.yml"
+    mode: '0600'
+  no_log: true
+
+- name: Start (or keep stopped) Baserow container via docker compose
+  community.docker.docker_compose_v2:
+    project_src: "{{ baserow_deploy_dir }}"
+    state: "{{ 'present' if baserow_enabled else 'stopped' }}"
+    remove_orphans: true
+  when: not (ansible_check_mode and not _baserow_installed.stat.exists)
+
+- name: Install and enable Baserow systemd service for boot startup
+  ansible.builtin.include_role:
+    name: systemd-service
+  vars:
+    systemd_service_name: "baserow"
+    systemd_service_description: "Baserow no-code database (all-in-one)"
+    systemd_compose_dir: "{{ baserow_deploy_dir }}"
+    systemd_compose_files: "-f docker-compose.yml"
+    systemd_project_name: "baserow"
+  when:
+    - baserow_enabled
+    - not (ansible_check_mode and not _baserow_installed.stat.exists)
+
+- name: Disable Baserow systemd service while baserow_enabled is false
+  ansible.builtin.systemd:
+    name: baserow
+    enabled: false
+  when:
+    - not baserow_enabled
+    - _baserow_installed.stat.exists

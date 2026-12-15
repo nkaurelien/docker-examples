@@ -1,0 +1,28 @@
+---
+# Baserow (base de données no-code) — image tout-en-un : PostgreSQL, Redis, Caddy, backend, Celery et
+# frontend dans un seul conteneur ; toutes les données (base, médias, clés générées) dans /baserow/data.
+# Doc : https://baserow.io/docs/installation%2Finstall-with-docker
+baserow_version: "3.0.1"
+baserow_image: "baserow/baserow:{{ baserow_version }}"
+baserow_container_port: 80   # Caddy interne en HTTP ; TLS terminé par Traefik
+
+baserow_domain: "{{ traefik_domain | default('example.com') }}"
+baserow_hostname: "baserow.{{ baserow_domain }}"
+baserow_deploy_dir: "/opt/baserow"
+
+# false = conteneur arrêté et unité systemd désactivée (fichiers et volume conservés).
+# Prévoir ~1,5 Go de RAM libres en plus de l'existant : au premier démarrage, l'image tout-en-un (Postgres, Redis,
+# Celery, gunicorn) atteint sa limite et peut épuiser la RAM d'un VPS de 8 Go sans swap déjà chargé.
+# Activer : baserow_enabled: true puis make check/deploy TAGS=baserow.
+baserow_enabled: false
+
+# Mode économe : un seul worker Celery (rapide + export) et un seul worker gunicorn.
+baserow_run_minimal: true
+baserow_gunicorn_workers: 1
+baserow_mem_limit: 1280M
+baserow_cpu_limit: "1.50"
+
+# Clés Django / JWT. Fichier absent = variable non posée : l'image génère alors ses propres clés dans
+# /baserow/data (.secret, .jwt_signing_key). Le mot de passe PostgreSQL interne est généré par l'image (.pgpass).
+baserow_secret_key: "{{ lookup('file', playbook_dir ~ '/../.secrets/baserow-secret-key', errors='ignore') | default('', true) | trim }}"
+baserow_jwt_signing_key: "{{ lookup('file', playbook_dir ~ '/../.secrets/baserow-jwt-signing-key', errors='ignore') | default('', true) | trim }}"
