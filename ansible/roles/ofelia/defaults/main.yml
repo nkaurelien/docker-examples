@@ -1,4 +1,23 @@
 ---
-# Ofelia job scheduler defaults
+# Ofelia — planificateur de tâches Docker (labels), avec interface web.
+# Image : fork maintenu netresearch/ofelia (l'image mcuadros/ofelia n'a pas d'interface web, et lit
+# « 0 20 * * * » comme « seconde 0, minute 20, toutes les heures » : cron à secondes obligatoires).
+# netresearch accepte le cron standard à 5 champs (secondes optionnelles) et @daily, @every 5m.
 ofelia_deploy_dir: "/opt/ofelia"
-ofelia_image: "mcuadros/ofelia:latest"
+ofelia_image: "ghcr.io/netresearch/ofelia:1.2.1"
+ofelia_socket_proxy_image: "ghcr.io/tecnativa/docker-socket-proxy:v0.5.0"
+ofelia_timezone: "Europe/Paris"
+
+# Nom des tâches job-exec : <service compose>.<tâche> (défaut netresearch « service ») ;
+# « container » si deux projets réutilisent le même nom de service.
+ofelia_job_exec_label_scope: "service"
+
+# Interface web : jamais publiée sur l'hôte ; Traefik (HTTPS) + TinyAuth + login Ofelia.
+ofelia_web_enabled: true
+ofelia_web_port: 8081
+ofelia_domain: "{{ traefik_domain | default('example.com') }}"
+ofelia_web_hostname: "ofelia.{{ ofelia_domain }}"
+ofelia_web_middlewares: "crowdsec-bouncer@file,tinyauth-auth@docker"
+ofelia_web_username: "{{ lookup('file', playbook_dir ~ '/../.secrets/ofelia-web-login', errors='ignore') | default('admin', true) | trim }}"
+ofelia_web_password_hash: "{{ lookup('file', playbook_dir ~ '/../.secrets/ofelia-web-password-hash', errors='ignore') | default('', true) | trim }}"
+ofelia_web_token_expiry: 24

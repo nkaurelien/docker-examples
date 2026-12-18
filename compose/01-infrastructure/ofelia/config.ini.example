@@ -1,0 +1,14 @@
+# Ofelia — réglages globaux. Copier en config.ini puis remplacer le hash.
+# Hash bcrypt : docker run --rm -it ghcr.io/netresearch/ofelia:1.2.1 hash-password
+#   (ou : htpasswd -nbBC 12 x 'mot-de-passe' | cut -d: -f2)
+# Les tâches restent déclarées par labels sur les conteneurs (ofelia.enabled=true).
+
+[global]
+job-exec-label-scope = service
+enable-web = true
+web-address = :8081
+web-auth-enabled = true
+web-username = admin
+web-password-hash = $2a$12$REMPLACER_PAR_LE_HASH_BCRYPT
+web-token-expiry = 24
+web-max-login-attempts = 5

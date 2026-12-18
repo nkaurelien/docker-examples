@@ -1,0 +1,14 @@
+# Ofelia — configuration globale. Généré par Ansible (rôle ofelia), ne pas modifier à la main.
+# Les tâches sont déclarées par labels sur les conteneurs (ofelia.enabled=true, ofelia.job-exec.<nom>.*).
+
+[global]
+job-exec-label-scope = {{ ofelia_job_exec_label_scope }}
+{% if ofelia_web_enabled %}
+enable-web = true
+web-address = :{{ ofelia_web_port }}
+web-auth-enabled = true
+web-username = {{ ofelia_web_username }}
+web-password-hash = {{ ofelia_web_password_hash }}
+web-token-expiry = {{ ofelia_web_token_expiry }}
+web-max-login-attempts = 5
+{% endif %}

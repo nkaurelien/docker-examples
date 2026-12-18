@@ -1,6 +1,6 @@
 services:
   ofelia-socket-proxy:
-    image: ghcr.io/tecnativa/docker-socket-proxy:latest
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0
     container_name: ofelia-socket-proxy
     restart: unless-stopped
     volumes:
@@ -35,17 +35,36 @@ services:
       start_period: 5s
 
   ofelia:
-    image: mcuadros/ofelia:latest
+    # Fork maintenu de mcuadros/ofelia : interface web, cron standard à 5 champs (secondes optionnelles).
+    image: ghcr.io/netresearch/ofelia:1.2.1
     container_name: ofelia
     restart: unless-stopped
     depends_on:
       ofelia-socket-proxy:
         condition: service_healthy
-    command: daemon --docker
+    # Labels Docker lus par défaut (ne plus passer --docker) ; réglages globaux dans config.ini.
+    command: daemon --config=/etc/ofelia/config.ini
     environment:
       - DOCKER_HOST=tcp://ofelia-socket-proxy:2375
+      - OFELIA_DOCKER_STARTUP_RETRY_COUNT=5
+      - TZ=${TZ:-Europe/Paris}
+    volumes:
+      - ./config.ini:/etc/ofelia/config.ini:ro
+    # Interface web : local uniquement. Derrière Traefik, retirer « ports » et ajouter le réseau
+    # du proxy + les labels traefik.* (voir docs/services/automation/ofelia.md).
+    ports:
+      - "127.0.0.1:8081:8081"
+    labels:
+      - "ofelia.service=true"
     networks:
       - ofelia-internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     logging:
       driver: "json-file"
       options:

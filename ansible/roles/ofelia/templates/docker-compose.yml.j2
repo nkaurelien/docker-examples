@@ -3,7 +3,7 @@
 
 services:
   ofelia-socket-proxy:
-    image: {{ ofelia_socket_proxy_image | default('ghcr.io/tecnativa/docker-socket-proxy:latest') }}
+    image: {{ ofelia_socket_proxy_image }}
     container_name: ofelia-socket-proxy
     restart: unless-stopped
     volumes:
@@ -41,11 +41,39 @@ services:
     depends_on:
       ofelia-socket-proxy:
         condition: service_healthy
-    command: daemon --docker
+    # Découverte des labels Docker active par défaut (netresearch : plus de --docker).
+    command: daemon --config=/etc/ofelia/config.ini
     environment:
       - DOCKER_HOST=tcp://ofelia-socket-proxy:2375
+      - OFELIA_DOCKER_STARTUP_RETRY_COUNT=5
+      - TZ={{ ofelia_timezone }}
+    volumes:
+      - ./config.ini:/etc/ofelia/config.ini:ro
     networks:
       - ofelia-internal
+{% if ofelia_web_enabled %}
+      - {{ traefik_public_network | default('traefik-public') }}
+    labels:
+      - "ofelia.service=true"
+      - "com.getarcaneapp.arcane.icon=https://raw.githubusercontent.com/selfhst/icons/main/svg/cronicle.svg"
+      - "traefik.enable=true"
+      - "traefik.docker.network={{ traefik_public_network | default('traefik-public') }}"
+      - "traefik.http.routers.ofelia.rule=Host(`{{ ofelia_web_hostname }}`)"
+      - "traefik.http.routers.ofelia.entrypoints=websecure"
+      - "traefik.http.routers.ofelia.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.ofelia.middlewares={{ ofelia_web_middlewares }}"
+      - "traefik.http.services.ofelia.loadbalancer.server.port={{ ofelia_web_port }}"
+{% else %}
+    labels:
+      - "ofelia.service=true"
+{% endif %}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     logging:
       driver: "json-file"
       options:
@@ -62,3 +90,7 @@ services:
 networks:
   ofelia-internal:
     driver: bridge
+{% if ofelia_web_enabled %}
+  {{ traefik_public_network | default('traefik-public') }}:
+    external: true
+{% endif %}

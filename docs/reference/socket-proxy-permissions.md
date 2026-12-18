@@ -186,14 +186,20 @@ environment:
 
 ### Ofelia (Cron Jobs)
 
+Suffisant pour `job-exec` (labels, événements, exec) et l'interface web :
+
 ```yaml
 environment:
-  - POST=1
   - CONTAINERS=1
+  - EVENTS=1
   - EXEC=1
-  - ALLOW_START=1
-  - ALLOW_RESTARTS=1
+  - POST=1
+  - INFO=1
+  - VERSION=1
+  - PING=1
 ```
+
+`job-run` (conteneurs éphémères) demande en plus `IMAGES=1`, `NETWORKS=1` et, selon les options, `VOLUMES=1`.
 
 ### Watchtower (Auto-update)
 

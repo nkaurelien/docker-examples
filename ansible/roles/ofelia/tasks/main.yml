@@ -1,21 +1,39 @@
 ---
+- name: Vérifier le hash du mot de passe de l'interface web
+  ansible.builtin.assert:
+    that: ofelia_web_password_hash is match('^\$2[aby]\$')
+    fail_msg: "Hash bcrypt absent : créer .secrets/ofelia-web-password-hash (voir sa fiche .readme)."
+    quiet: true
+  when: ofelia_web_enabled | bool
+
 - name: Ensure Ofelia deployment directory exists
   ansible.builtin.file:
     path: "{{ ofelia_deploy_dir }}"
     state: directory
-    mode: '0755'
+    mode: '0750'
+
+- name: Deploy Ofelia configuration (config.ini)
+  ansible.builtin.template:
+    src: config.ini.j2
+    dest: "{{ ofelia_deploy_dir }}/config.ini"
+    mode: '0644'
+  no_log: true
+  register: ofelia_config
 
 - name: Deploy Ofelia docker-compose configuration
   ansible.builtin.template:
     src: docker-compose.yml.j2
     dest: "{{ ofelia_deploy_dir }}/docker-compose.yml"
     mode: '0644'
+  register: ofelia_compose
 
 - name: Start Ofelia container stack via docker compose
   community.docker.docker_compose_v2:
     project_src: "{{ ofelia_deploy_dir }}"
     state: present
     remove_orphans: true
+    pull: missing
+    recreate: "{{ 'always' if (ofelia_config is changed) else 'auto' }}"
 
 - name: Install and enable Ofelia systemd service for boot startup
   ansible.builtin.include_role:
